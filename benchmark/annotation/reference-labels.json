@@ -1,0 +1,12 @@
+[
+  {
+    "image": "tray.png",
+    "sha256": "83ecd321a17490b91c250f581da6202e80e9428c6d1b71dc6aa113ceccbadf19",
+    "boxes": [
+      {"xywh": [26, 26, 110, 70], "truncated": false},
+      {"xywh": [149, 45, 111, 57], "truncated": false},
+      {"xywh": [53, 129, 119, 79], "truncated": false},
+      {"xywh": [312, 166, 48, 74], "truncated": true}
+    ]
+  }
+]

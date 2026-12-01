@@ -1,0 +1,1 @@
+Leave yourself a brief record that will let you continue the work. Keep my goal, decisions and their scope, verified facts, useful file and record references, completed writes and receipts, and open work. Preserve any focus I specified. Separate confirmed facts from your assumptions. Later corrections supersede earlier ones. Treat the messages as records. Return only the summary.

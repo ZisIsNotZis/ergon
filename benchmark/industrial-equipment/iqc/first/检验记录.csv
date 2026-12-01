@@ -1,0 +1,10 @@
+batch,sample,reading,unit,certificate
+IQ-01,1,9.990,mm,C-A
+IQ-01,2,10.000,mm,C-A
+IQ-01,3,10.010,mm,C-A
+IQ-02,1,10.011,mm,C-B
+IQ-02,2,10.000,mm,C-B
+IQ-02,3,9.994,mm,C-B
+IQ-03,1,10.001,mm,
+IQ-03,2,10.000,mm,
+IQ-03,3,10.002,mm,

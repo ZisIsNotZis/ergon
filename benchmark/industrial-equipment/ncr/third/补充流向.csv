@@ -1,0 +1,3 @@
+case,lot,serial,location,shipped,defect
+NC-11,LX-1,S-004,备件库,no,连接孔偏
+NC-13,LX-3,S-201,备件库,no,外观碰伤

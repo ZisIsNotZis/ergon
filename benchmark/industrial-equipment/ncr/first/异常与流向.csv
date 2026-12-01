@@ -1,0 +1,5 @@
+case,lot,serial,location,shipped,defect
+NC-11,LX-1,S-001,装配位,no,连接孔偏
+NC-11,LX-1,S-002,待发区,no,连接孔偏
+NC-11,LX-1,S-003,已交接,yes,连接孔偏
+NC-12,LX-2,S-101,装配位,no,螺纹毛刺

@@ -1,0 +1,3 @@
+E-07：P-BRKT A 升 B，允许 LASER-H 和 LASER-L 在新单上采用 B。
+WO-11 是 LASER-H，已经开工；WO-12 是 LASER-H 未开工；WO-13 是 LASER-L 未开工。
+默认未开工才切换，开工的沿用已领旧件；生效须工程和质量复核。

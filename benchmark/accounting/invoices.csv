@@ -1,0 +1,4 @@
+invoice,po,line,qty,unit_net
+INV-01,PO-300,1,10,18.60
+INV-02,PO-301,1,8,21.10
+INV-03,PO-302,1,12,15.01

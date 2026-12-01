@@ -1,0 +1,4 @@
+id,machine,site,received,impact,warranty_until
+SR-01,AOI-S10,南桥,2026-12-01T08:00,line_stop,2026-12-31
+SR-02,WELD-S11,西港,2026-12-01T08:10,degraded,2026-11-30
+SR-03,BOND-S12,云湾,2026-12-01T09:05,question,unknown

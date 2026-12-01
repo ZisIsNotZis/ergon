@@ -1,0 +1,6 @@
+item,ref,status,qty,available
+SENSOR-1,BIN-A,free,7,2026-12-01
+SENSOR-1,BIN-Q,quality_hold,3,2026-12-01
+BRACKET-1,BIN-B,free,6,2026-12-01
+BOLT-1,BIN-C,free,20,2026-12-01
+SENSOR-1,PO-31,in_transit,3,2026-12-06

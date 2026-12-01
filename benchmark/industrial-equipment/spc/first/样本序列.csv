@@ -1,0 +1,6 @@
+sample,recipe,at,metric,value,unit
+S-01,RECIPE-A,2026-12-01T08:30,offset,0.02,mm
+S-02,RECIPE-A,2026-12-01T08:35,offset,-0.03,mm
+S-03,RECIPE-A,2026-12-01T08:40,offset,0.10,mm
+S-04,RECIPE-A,2026-12-01T08:45,offset,0.11,mm
+S-05,RECIPE-B,2026-12-01T08:50,offset,0.13,mm

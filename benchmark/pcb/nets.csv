@@ -1,0 +1,4 @@
+net,from,to
++5V,J1.1,R1.1
+LED_A,R1.2,D1.1
+GND,J1.2,D1.2

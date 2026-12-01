@@ -1,0 +1,5 @@
+.ergon/
+.tmp/
+__pycache__/
+
+.venv/

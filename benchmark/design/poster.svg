@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="640" viewBox="0 0 480 640">
+<rect width="480" height="640" fill="#dbeee8"/>
+<circle id="logo" cx="55" cy="55" r="18" fill="#184e60"/>
+<text x="82" y="61" font-size="18" fill="#184e60">南岸社区图书馆</text>
+<g id="book" stroke="#184e60" stroke-width="6" fill="#f8fbf6">
+<path d="M240 167 Q175 119 84 157 V324 Q179 300 240 357 Q301 300 396 324 V157 Q305 119 240 167Z"/>
+<path d="M240 167 V357"/>
+</g>
+<g font-family="sans-serif" fill="#184e60">
+<text id="title" x="52" y="422" font-size="53">书页修补室</text>
+<text id="date" x="55" y="485" font-size="24">12 月 12 日 14:00</text>
+<text id="place" x="55" y="530" font-size="32">二楼工坊</text>
+<text x="55" y="578" font-size="21">报名免费</text>
+</g>
+</svg>

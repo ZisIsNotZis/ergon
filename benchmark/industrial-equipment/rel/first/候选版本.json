@@ -1,0 +1,1 @@
+{"baseline":{"station":"ST-A","app":"2.4","recipe":"R12","checksum":"baseline-demo-24"},"candidates":[{"id":"REL-11","app":"2.5","recipe":"R13","station":"ST-A","checks":{"compatibility":"pass","smoke":"pass","review":"pending"}},{"id":"REL-12","app":"2.5","recipe":"R12","station":"ST-B","checks":{"compatibility":"fail","smoke":"pass","review":"pending"}}]}

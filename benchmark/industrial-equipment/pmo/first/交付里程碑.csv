@@ -1,0 +1,6 @@
+id,project,work,owner,due,status,depends_on
+MS-01,LINE-R,设计冻结,机械组,2026-12-02,done,
+MS-02,LINE-R,到料齐套,采购组,2026-12-05,waiting,
+MS-03,LINE-R,联调,电控组,2026-12-07,ready,MS-01|MS-02
+MS-04,LINE-R,工厂验收,质量组,2026-12-09,waiting,MS-03
+MS-05,LINE-S,联调,电控组,2026-12-08,in_progress,

@@ -1,0 +1,4 @@
+id,name,customer,machine,start,hours,due
+N01,导向块,建川工装,M1,8,2,11
+N02,阀盖定位孔,河湾机电,M1,13,2,14
+N03,检具底板,北岸仪表,M2,9,2,13

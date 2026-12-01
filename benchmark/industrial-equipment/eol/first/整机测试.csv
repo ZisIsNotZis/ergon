@@ -1,0 +1,6 @@
+sn,test,attempt,value,unit,run_at
+ECU-01,leak,1,0.22,kPa,2026-12-01T08:00
+ECU-01,function,1,1,boolean,2026-12-01T08:01
+ECU-02,leak,1,0.36,kPa,2026-12-01T08:02
+ECU-02,function,1,1,boolean,2026-12-01T08:03
+ECU-03,leak,1,0.28,kPa,2026-12-01T08:04

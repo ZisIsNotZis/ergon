@@ -1,0 +1,7 @@
+evidence_id,requirement,config,observation,value,unit
+EV-01,R01,Q-A,试跑节拍,11.7,s/件
+EV-02,R01,Q-B,试跑节拍,12.4,s/件
+EV-03,R02,Q-A,模块条码采集,每件,覆盖
+EV-04,R02,Q-B,模块条码采集,每托,覆盖
+EV-05,R03,Q-A,开放导出,支持,能力
+EV-06,R04,Q-A,机台宽度,1550,mm

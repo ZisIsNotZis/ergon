@@ -1,0 +1,4 @@
+asset,module,last_service_hours,current_hours,interval_hours,next_free_from,next_free_to,service_minutes
+M-01,点胶轴组,900,998,100,2026-12-01T12:00,2026-12-01T13:00,45
+M-02,视觉工位,100,195,100,2026-12-01T15:00,2026-12-01T15:20,40
+M-03,输送轨道,500,620,100,2026-12-01T14:00,2026-12-01T15:00,30

@@ -1,0 +1,5 @@
+item,run,result,value,evidence
+F-01,R1,pass,11.8 s/件,计时表-01
+F-02,R1,fail,序列号空1件,trace-01.csv
+F-03,R1,pass,中英可换,照片记录-03
+F-04,R1,pending,待排,培训预约
