@@ -4,7 +4,7 @@ Ergon 是一个本地工作台。点右下角的助手，可以问问题、加�
 
 ## 第一次试用
 
-在 Linux 上，从仓库根目录启动。需要 Python 3、Git 和 bubblewrap。发送消息前，请在当前终端设置 `DEEPSEEK_API_KEY`，或在 `~/.pi/agent/auth.json` 中配置 `deepseek.key`。
+在 Linux 上，从仓库根目录启动。需要 Python 3、Git 和 bubblewrap。在 Debian/Ubuntu 上，创建虚拟环境还需要 `python3-venv`。发送消息前，请在当前终端设置 `DEEPSEEK_API_KEY`，或在 `~/.pi/agent/auth.json` 中配置 `deepseek.key`。
 
 ```bash
 python3 -m venv .venv
