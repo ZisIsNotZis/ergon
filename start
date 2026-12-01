@@ -27,6 +27,11 @@ for dependency in git bwrap; do
     fi
 done
 
+if [[ $(bwrap --help) != *--size* ]]; then
+    printf 'Install a bubblewrap version that supports --size (for example on Ubuntu 24.04).\n' >&2
+    exit 1
+fi
+
 python=${ERGON_PYTHON:-python3}
 if [[ ! -x .venv/bin/python ]]; then
     "$python" -m venv .venv

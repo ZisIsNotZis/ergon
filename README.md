@@ -10,7 +10,7 @@ Ergon 是一个本地工作台。从首页选择或新建工作区。进入后�
 
 ## 下载与启动
 
-需要 Linux、Python 3.11、Git 和 bubblewrap。Debian/Ubuntu 可安装 `python3-venv git bubblewrap`。首次启动会安装 Python 依赖。
+需要 Linux、Python 3.11、Git，以及支持 `--size` 的 bubblewrap。Ubuntu 24.04 可用 `sudo apt install python3 python3-venv git bubblewrap` 安装系统依赖，并用系统的 Python 3 启动。首次启动会安装 Python 依赖。
 
 ```bash
 curl -fLO https://github.com/ZisIsNotZis/ergon/releases/download/v0.2.0/ergon-linux-0.2.0.tar.gz
