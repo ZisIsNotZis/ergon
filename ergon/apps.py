@@ -84,11 +84,19 @@ class Workspace:
         env = {"PATH":os.environ["PATH"], "HOME":str(self.root), "GIT_CONFIG_NOSYSTEM":"1",
                "GIT_CONFIG_GLOBAL":os.devnull, "GIT_AUTHOR_NAME":"Ergon", "GIT_COMMITTER_NAME":"Ergon",
                "GIT_AUTHOR_EMAIL":"ergon@localhost", "GIT_COMMITTER_EMAIL":"ergon@localhost"}
-        r = subprocess.run(["git", "--literal-pathspecs", "-c", "core.hooksPath=/dev/null", *args], cwd=self.repo, env=env, input=stdin, text=not binary,
-                           capture_output=True, timeout=10)
+        from .windows_runtime import git_command
+        if os.name == "nt":
+            env.update(SystemRoot=os.environ["SystemRoot"], TEMP=os.environ["TEMP"])
+        r = subprocess.run(
+            [git_command(), "--literal-pathspecs", "-c", "core.hooksPath=/dev/null", *args],
+            cwd=self.repo, env=env, input=None if stdin is None else stdin.encode("utf-8"),
+            capture_output=True, timeout=10,
+        )
         if r.returncode and not optional:
-            raise ValueError((r.stderr.decode(errors="replace") if binary else r.stderr).strip() or "The Git command failed.")
-        return (r.stdout if binary else r.stdout.strip()) if not r.returncode else ""
+            raise ValueError(r.stderr.decode("utf-8", errors="replace").strip() or "The Git command failed.")
+        if binary:
+            return r.stdout if not r.returncode else b""
+        return r.stdout.decode("utf-8", errors="surrogateescape").strip() if not r.returncode else ""
 
     def initialize(self, title, inputs):
         for path in (self.repo, self.traces, self.root/"inputs"):

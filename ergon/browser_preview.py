@@ -1,4 +1,5 @@
 """Rehearse actual browser interactions on a disposable draft preview."""
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -10,9 +11,11 @@ from collections import Counter
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 from zipfile import BadZipFile, ZipFile
+from uuid import uuid4
 
 from .ergon_artifacts import ARTIFACT
 from .screenshots import find_browser
+from .preview_proxy import local_preview_proxy
 
 FRAME = 'iframe[title="Workspace application"]'
 REQUIRED = {
@@ -78,6 +81,9 @@ STEP = {
 
 def find_driver():
     executable = shutil.which(os.environ.get("ERGON_BROWSER_DRIVER", "agent-browser"))
+    if not executable and os.name == "nt":
+        installed = Path(__file__).resolve().parent.parent / "windows/agent-browser.exe"
+        executable = installed if installed.is_file() else None
     return str(Path(executable).resolve()) if executable else None
 
 
@@ -308,15 +314,25 @@ def download_name(file, suggested, index):
 
 def rehearse(driver, url, steps, *, scratch=None, save_screenshot=None, save_download=None):
     prepared = list(commands(steps))
-    with tempfile.TemporaryDirectory(prefix="ergon-browser-", dir=scratch) as folder:
+    with ExitStack() as stack:
+        folder = stack.enter_context(tempfile.TemporaryDirectory(
+            prefix="ergon-browser-", dir=scratch, ignore_cleanup_errors=os.name == "nt"))
         root = Path(folder).absolute()
         env = {"PATH": os.defpath, "HOME": str(root), "TMPDIR": ".", "LANG": "C.UTF-8",
                "AGENT_BROWSER_SOCKET_DIR": "."}
+        if os.name == "nt":
+            env.update({key: os.environ[key] for key in ("SystemRoot", "LOCALAPPDATA", "APPDATA", "USERPROFILE")})
+            env.update(TEMP=str(root), TMP=str(root))
         if executable := find_browser():
             env["AGENT_BROWSER_EXECUTABLE_PATH"] = str(executable)
         # Each subprocess uses the same private working directory. Relative sockets
         # let a workspace live under paths longer than the Unix socket limit.
-        cli = [driver, "--session", "preview", "--allowed-domains", "127.0.0.1"]
+        if os.name == "nt":
+            proxy = stack.enter_context(local_preview_proxy(url))
+            cli = [driver, "--session", "preview-" + uuid4().hex,
+                   "--proxy", proxy, "--args", "--proxy-bypass-list=<-loopback>"]
+        else:
+            cli = [driver, "--session", "preview", "--allowed-domains", "127.0.0.1"]
         if save_download is not None and any(step["action"] == "download" for step in steps):
             init_file = root / "download-names.js"
             init_file.write_text(DOWNLOAD_NAMES)

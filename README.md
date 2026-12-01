@@ -13,13 +13,17 @@ Ergon 是一个本地工作台。从首页选择或新建工作区。进入后�
 需要 Linux、Python 3.11、Git，以及支持 `--size` 的 bubblewrap。Ubuntu 24.04 可用 `sudo apt install python3 python3-venv git bubblewrap` 安装系统依赖，并用系统的 Python 3 启动。首次启动会安装 Python 依赖。
 
 ```bash
-curl -fLO https://github.com/ZisIsNotZis/ergon/releases/download/v0.2.0/ergon-linux-0.2.0.tar.gz
-tar -xzf ergon-linux-0.2.0.tar.gz
-cd ergon-0.2.0
+curl -fLO https://github.com/ZisIsNotZis/ergon/releases/download/v0.3.0/ergon-linux-0.3.0.tar.gz
+tar -xzf ergon-linux-0.3.0.tar.gz
+cd ergon-0.3.0
 ./start --demo
 ```
 
 打开 [本地工作台](http://127.0.0.1:8795)，进入 **Material Readiness Demo**。查 `WO-22`，应差 1 个 `SENSOR-1`。这个样例可以在没有模型凭据的情况下查看。按 Ctrl+C 停止，再用 `./start` 启动，已创建的工作区仍在列表里。升级时解压到新目录并运行同一命令，数据继续保存在 `~/.ergon`。
+
+## Windows
+
+[下载 Windows 11 x64 安装包](https://github.com/ZisIsNotZis/ergon/releases/download/v0.3.0/Ergon-Windows-x64-Setup.exe)。安装包未签名，随带 Python、MinGit 和工作区执行器。安装后从开始菜单打开 Ergon，凭据和退出入口在 Windows 通知区域的 Ergon 菜单。 [Windows 安装与构建说明](windows/README.md)
 
 ## 用自己的资料试用
 

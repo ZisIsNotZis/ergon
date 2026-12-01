@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- Install and run Ergon natively on Windows 11 x64 with bundled Python and MinGit.
+- Run workspace code and PowerShell in AppContainer, and rehearse workspace pages with Edge or Chrome.
+- Start Ergon, reopen the browser, configure DeepSeek and quit from the Windows desktop launcher.
+
 ## 0.2.0
 
 - Create, open, rename and delete workspaces from the home screen. The assistant opens inside a workspace.

@@ -99,6 +99,8 @@ def file_path(path):
 
 @lru_cache(maxsize=1)
 def shell_version():
+    if sys.platform == "win32":
+        return {"name":"PowerShell","python":sys.version.split()[0]}
     try:
         first_line=subprocess.check_output(["bash","--version"],text=True,timeout=3).splitlines()[0]
     except (OSError,subprocess.SubprocessError,IndexError):
@@ -662,6 +664,8 @@ class Harness:
             versions=workspace.versions(limit=2,full=False)["versions"]
             context={"name":info["title"],"updated_at":info["updated_at"],"published":info["active"],
                      "previous":info["previous"],"versions":versions,"shell":shell_version()}
+            if sys.platform == "win32":
+                context["platform"] = "Windows; use PowerShell and the ERGON_* paths in the project guide."
             if saved_actions := baseline.get("saved_actions"):
                 context["recent_saved_actions"] = saved_actions
             if connected:

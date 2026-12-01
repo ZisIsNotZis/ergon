@@ -25,10 +25,13 @@ def main():
     if options.demo:
         store = Workspaces(root)
         title = "Material Readiness Demo"
-        if not store.match(title):
+        project = store.match(title)
+        if not project:
             example = Path(__file__).parent.parent / "examples" / "material-readiness.ergon"
             project = install(store, example.read_bytes(), ["workspace"], title=title)
-            store.get(project["id"]).release(project["draft"])
+        workspace = store.get(project["id"])
+        if not (info := workspace.info())["active"]:
+            workspace.release(info["draft"])
     serve_apps(root, options.port)
 
 

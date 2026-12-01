@@ -1,6 +1,7 @@
 """Artifact references shared by Ergon and workspace Python."""
 
 import hashlib
+import os
 import re
 from pathlib import Path
 
@@ -19,5 +20,5 @@ def artifact_path(name: str, content: bytes) -> str:
 def write_artifact(name: str, content: bytes) -> str:
     """Write exact deliverable bytes to /out and return their record reference."""
     reference = artifact_path(name, content)
-    (Path("/out") / name).write_bytes(content)
+    (Path(os.environ.get("ERGON_OUT", "/out")) / name).write_bytes(content)
     return reference
