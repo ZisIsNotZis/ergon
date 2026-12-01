@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Ergon</title>
+  <rect x="3" y="3" width="58" height="58" rx="18" fill="#172a27" stroke="#77b6a4" stroke-width="3"/>
+  <path d="m32 13 4.65 14.35L51 32l-14.35 4.65L32 51l-4.65-14.35L13 32l14.35-4.65Z" fill="none" stroke="#e1fff5" stroke-width="3" stroke-linejoin="round"/>
+</svg>

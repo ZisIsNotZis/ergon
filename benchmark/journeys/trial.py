@@ -189,6 +189,10 @@ class Trial:
     def send(self, text, files):
         if self.paid:
             self.request("trial-budget")
+        if not self.state["workspace"]:
+            name = f"Trial {self.directory.name[:120]} {self.state['tab'][:8]}"
+            self.state["workspace"] = self.request("workspaces", {"name": name})["id"]
+            self.save()
         outgoing = attachments(files)
         result = self.request("messages",{"workspace":self.state["workspace"],"tab":self.state["tab"],
                               "prompt":text,"files":outgoing})
@@ -201,7 +205,7 @@ class Trial:
             self.request("trial-budget")
         if not job.get("pending"):
             raise SystemExit("This delivery isn't waiting for a reply.")
-        scope = self.state["workspace"] or "home"
+        scope = self.state["workspace"]
         outgoing = attachments(files)
         body = {"run":self.state["run"],"card":job["pending"],"text":text,"choice":choice,"files":outgoing}
         if values is not None:
@@ -217,18 +221,7 @@ class Trial:
     def job(self):
         if not self.state["run"]:
             raise SystemExit("Send an opening message first.")
-        while True:
-            scope = self.state["workspace"] or "home"
-            job = self.request(f"workspaces/{scope}/job/{self.state['run']}")
-            if not self.state["workspace"] and job["status"] == "complete" and job.get("workspace"):
-                self.state["workspace"] = job["workspace"]
-                self.state["run"] = job.get("workspace_round", self.state["run"]) or ""
-                self.save()
-                self.record("entered",**self.state)
-                if not self.state["run"]:
-                    return job
-                continue
-            return job
+        return self.request(f"workspaces/{self.state['workspace']}/job/{self.state['run']}")
 
     def wait(self, seconds):
         deadline = time.monotonic()+seconds

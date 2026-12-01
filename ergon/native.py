@@ -10,8 +10,8 @@ from referencing.exceptions import Unresolvable
 WEB_ENTRY = "site/index.html"
 TOOL_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
 HOST_TOOLS = frozenset("""
-search fetch present workspace_create workspace_open workspace_exit workspace_rename
-workspace_delete workspace_versions workspace_preview call_preview browser_preview workspace_publish workspace_rollback
+search fetch present
+workspace_versions workspace_preview call_preview browser_preview workspace_publish workspace_rollback
 read write edit shell list_inputs read_skill edit_skill observe_ui screenshot move_pointer
 highlight_element click_element fill_element compact agent
 """.split())

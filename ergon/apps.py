@@ -732,31 +732,6 @@ class Workspace:
             atomic(self.root/"inputs.json",inventory)
             return [str(key) for key in range(next_id+1,next_id+1+len(additions))]
 
-class Home:
-    """A browser's temporary conversation and intake attachments."""
-    def __init__(self, key):
-        self.root = Path("home")
-        self.key = key
-        self.session = Session()
-        self.lock = self.session.lock
-        self.attachments = {}
-
-    def add_inputs(self, files):
-        uploaded = unpack(list(files))
-        with self.session.lock:
-            first = len(self.attachments) + 1
-            ids = []
-            for index, item in enumerate(uploaded.values(), first):
-                identifier = str(index)
-                self.attachments[identifier] = item
-                ids.append(identifier)
-            return ids
-
-    def inventory(self):
-        with self.lock:
-            return {key:name for key,(name,_) in self.attachments.items()}
-
-
 class Workspaces:
     def __init__(self,root):
         self.root=root.resolve()
@@ -765,25 +740,12 @@ class Workspaces:
         self.instances={}
 
     def get(self,identifier):
-        if identifier=="home":
-            return self.home("default")
         if not isinstance(identifier,str) or not ID.fullmatch(identifier) or not (self.root/identifier/"workspace.json").is_file():
             raise ValueError("Workspace not found.")
         with self.lock:
             if identifier not in self.instances:
                 self.instances[identifier]=Workspace(self.root/identifier)
             return self.instances[identifier]
-
-    def home(self, key, reset=False):
-        with self.lock:
-            if reset or ("home",key) not in self.instances:
-                if len([item for item in self.instances if isinstance(item, tuple)]) >= 32:
-                    stale = next((item for item in self.instances if isinstance(item, tuple)
-                                  and not self.instances[item].session.next_work()), None)
-                    if stale:
-                        self.instances.pop(stale)
-                self.instances["home",key] = Home(key)
-            return self.instances["home",key]
 
     def create(self,title,files=(),identifier=None,purpose=None):
         if not isinstance(title,str) or not title.strip() or len(title)>160:
@@ -808,7 +770,14 @@ class Workspaces:
         with self.lock:
             items = [self.get(path.parent.name).metadata() for path in self.root.glob("*/workspace.json")
                      if ID.fullmatch(path.parent.name)]
-        return sorted(items,key=lambda item:item["updated_at"],reverse=True)
+        def by_name(item):
+            title = item["title"].casefold()
+            name, marker, number = title.rpartition(" · v")
+            if marker and number.isascii() and number.isdecimal() and len(number) <= 9:
+                return name, int(number), item["id"]
+            return title, 0, item["id"]
+
+        return sorted(items, key=by_name)
 
     def match(self, title):
         needle = title.strip().casefold()

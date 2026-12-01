@@ -11,7 +11,7 @@ from functools import lru_cache
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from .apps import Home, source_path
+from .apps import source_path
 from .browser_preview import (
     REPLAY_ACTIONS, STEP, browser_rehearsal, commands, find_driver, preview_address, published_path, rehearse, saved_operations,
     workflow_evidence,
@@ -22,7 +22,7 @@ from .native import WEB_ENTRY
 from .runtime import PYTHON_REQUIREMENTS, OperationFailure
 from .services import fetch_page, search_web
 from .screenshots import capture
-from .session import Session, TERMINAL, intake_messages, round_messages
+from .session import Session, TERMINAL, round_messages
 from .skills import Skills, metadata, NAME
 
 PROMPTS = Path(__file__).with_name("prompts")
@@ -128,7 +128,7 @@ def display(workspace, title="", markdown="", html="", artifacts=(), actions=(),
         blocks.append({"kind":"html","html":html})
     for path in artifacts:
         source_path(path)
-        if (isinstance(workspace, Home) or not path.startswith("artifacts/")
+        if (not path.startswith("artifacts/")
                 or len(path.split("/")) != 2 or not (workspace.root / path).is_file()):
             raise ValueError("Use an existing artifact from this workspace.")
         url = f"/api/workspaces/{workspace.root.name}/{path}"
@@ -165,32 +165,23 @@ def display(workspace, title="", markdown="", html="", artifacts=(), actions=(),
 
 class Harness:
     def __init__(self, store, browser=None, provider=deepseek):
-        self.store = store
         self.browser = browser
         self.provider = provider
         self.runtime = runtime_identity()
         self.origin = ""
 
-    def submit(self, workspace, prompt, files=(), annotations=(), tab="", identifier=None, intake=()):
+    def submit(self, workspace, prompt, files=(), annotations=(), tab="", identifier=None):
         files=list(files)
-        intake=list(intake)
         identifier = identifier or uuid4().hex
         with workspace.lock, workspace.session.lock:
             inputs=[input_id for start in range(0,len(files),12)
                     for input_id in workspace.add_inputs(files[start:start+12])]
             attachments = attachment_references(workspace.inventory(), inputs) if inputs else []
-            if intake:
-                original_ids = dict.fromkeys(key for message in intake for key in message.get("input_ids", ()))
-                carried = dict(zip(original_ids, attachments, strict=True))
-                intake = [{"role": message["role"], "content": message["content"],
-                           "attachments": [carried[key] for key in message.get("input_ids", ())]} for message in intake]
             workspace.session.record("start",identifier,prompt=prompt,input_ids=inputs,
-                                     attachments=attachments,annotations=list(annotations),tab=tab,intake=intake)
+                                     attachments=attachments,annotations=list(annotations),tab=tab)
         return identifier
 
     def compact(self, workspace, current=None, focus=""):
-        if isinstance(workspace, Home):
-            return {}
         with workspace.compact_lock:
             session = workspace.session
             old, rounds, through = session.context(current)
@@ -222,11 +213,11 @@ class Harness:
              preview_id=None, preview_owner=None):
         if start_line<1 or not 1<=line_count<=1000:
             raise ValueError("Use a starting line of at least 1 and read at most 1000 lines.")
-        project_reference = PROJECT_REFERENCES.get(path) if not isinstance(workspace, Home) else None
-        temporary = path.startswith("/scratch/") and not isinstance(workspace, Home)
+        project_reference = PROJECT_REFERENCES.get(path)
+        temporary = path.startswith("/scratch/")
         if path != INPUT_MANIFEST and not (project_reference or temporary):
             path = file_path(path)
-        if preview_id is not None and (isinstance(workspace, Home) or not path.startswith(("artifacts/", "inputs/"))
+        if preview_id is not None and (not path.startswith(("artifacts/", "inputs/"))
                                        or workspace.current_preview(preview_owner) != preview_id):
             raise ValueError("Use a file path from your current preview and its preview ID.")
         if path == INPUT_MANIFEST:
@@ -244,19 +235,11 @@ class Harness:
             data = file.read_bytes()
         elif path.startswith("inputs/"):
             identifier = path.removeprefix("inputs/")
-            if isinstance(workspace, Home):
-                attachment = workspace.attachments.get(identifier)
-                if attachment is None:
-                    raise ValueError("Attachment not found.")
-                name, data = attachment
-            else:
-                inventory, directory = workspace.input_storage(preview_id)
-                name = inventory.get(identifier)
-                if not name:
-                    raise ValueError("Attachment not found.")
-                data = (directory / identifier).read_bytes()
-        elif isinstance(workspace, Home):
-            raise ValueError("Read a file shared in this conversation using its attachment path.")
+            inventory, directory = workspace.input_storage(preview_id)
+            name = inventory.get(identifier)
+            if not name:
+                raise ValueError("Attachment not found.")
+            data = (directory / identifier).read_bytes()
         elif path.startswith("artifacts/") and len(path.split("/"))==2:
             name = Path(path).name
             data = workspace.artifact(name, preview_id, include_downloads=True)
@@ -294,11 +277,9 @@ class Harness:
 
     def shared_tools(self,workspace, *, scratch=None, preview_owner=None):
         read_options = {"start_line": "integer", "line_count": "integer", "page": "integer", "sheet": "string"}
-        read_description = "Read a file shared in this conversation."
-        if not isinstance(workspace, Home):
-            read_options["preview_id"] = "string"
-            read_description = ("Read source, attachments, deliverables, and current /scratch files. "
-                                "Use page to see how a PDF page renders. Include preview_id for a preview input or deliverable.")
+        read_options["preview_id"] = "string"
+        read_description = ("Read source, attachments, deliverables, and current /scratch files. "
+                            "Use page to see how a PDF page renders. Include preview_id for a preview input or deliverable.")
         return {
             "search":Tool("Find public sources and return their links and excerpts.",search_web,
                           {"query":"string","limit":"integer"},("limit",)),
@@ -321,71 +302,7 @@ class Harness:
         rows=workspace.session.round(identifier)
         if not rows or rows[-1]["event"] in TERMINAL | {"waiting_input"}:
             return None
-        if isinstance(workspace,Home):
-            return self.intake(workspace, identifier)
         return self.work(workspace, identifier, rows[0])
-
-    def intake(self, home, identifier):
-        session=home.session
-        request=session.round(identifier)[0]
-        next_scope={}
-        shared=self.shared_tools(home)
-        earlier = {rows[0]["round"]: rows for rows in session.context(identifier)[1]}
-
-        def enter(workspace, created, carry_request, related=()):
-            if carry_request and not workspace.session.round(identifier):
-                rounds = [*related, session.round(identifier)]
-                prompts = [message for rows in rounds for message in intake_messages(rows)]
-                ids = dict.fromkeys(key for message in prompts for key in message.get("input_ids", ()))
-                files = [{"name": name, "base64": base64.b64encode(data).decode()}
-                         for name, data in (home.attachments[key] for key in ids)]
-                self.submit(workspace, request["prompt"], files, tab=request["tab"],
-                            identifier=identifier, intake=prompts)
-            session.record("workspace_entered", identifier, workspace=workspace.root.name,
-                           created=created, carried=carry_request)
-            next_scope.update(workspace=workspace.root.name, run=identifier if carry_request else None)
-            meta = workspace.metadata()
-            return {"id": meta["id"], "name": meta["title"], "updated_at": meta["updated_at"]}
-
-        def create(name, purpose, carry_rounds=()):
-            if not purpose.strip():
-                raise ValueError("Provide a short purpose for this workspace.")
-            if any(round_id not in earlier for round_id in carry_rounds):
-                raise ValueError("Use only round IDs from earlier requests in this homepage chat.")
-            if existing:=self.store.match(name):
-                return {"error":{"code":"workspace_exists","message":"That workspace already exists.","details":existing}}
-            related = [rows for round_id, rows in earlier.items() if round_id in carry_rounds]
-            return enter(self.store.create(name, identifier=identifier, purpose=purpose), True, True, related)
-
-        def open_workspace(id, carry_request=False):
-            if id == "home":
-                raise ValueError("Choose a workspace from the list.")
-            return enter(self.store.get(id), False, carry_request)
-
-        def environment(_):
-            tools={**shared,"workspace_create":Tool("Create and enter a workspace. The current request and its files follow you. "
-                                                      "Use carry_rounds for earlier requests that belong to the same work.",create,
-                                                      {"name":{"type":"string","description":"The name of the work this workspace is for."},
-                                                       "purpose":{"type":"string","description":"The continuing work, saved in the project notes."},
-                                                       "carry_rounds":STRINGS},
-                                                      ("carry_rounds",)),
-                   "workspace_open":Tool("Open my chosen workspace. Carry the current request and files when I gave you work for that workspace.",
-                                         open_workspace,{"id":"string","carry_request":"boolean"},("carry_request",))}
-            available=[{"id":item["id"],"name":item["title"],"updated_at":item["updated_at"]} for item in self.store.list()]
-            instructions=(PROMPTS/"agent.md").read_text()+"\n"+(PROMPTS/"home.md").read_text()
-            instructions+="\nAvailable workspaces:\n"+compact_json(available)
-            if earlier:
-                instructions += "\nEarlier homepage requests available to carry into a new workspace:\n"+compact_json([
-                    {"id": key, "request": rows[0]["prompt"],
-                     "attachments": list(dict.fromkeys(item for row in rows for item in row.get("input_ids", ())))}
-                    for key, rows in earlier.items()])
-            if inventory := home.inventory():
-                instructions+="\nFiles I've provided for this conversation:\n"+compact_json(
-                    attachment_references(inventory, inventory))
-            return tools,instructions
-
-        return run(session,identifier,environment,provider=self.provider,handoff=lambda:next_scope,
-                   runtime=self.runtime)
 
     def work(self, workspace, identifier, request):
         base_prompt = (PROMPTS / "agent.md").read_text()
@@ -398,7 +315,6 @@ class Harness:
             baseline = session.record("workspace_baseline", identifier, published=published,
                                       has_page=bool(published and WEB_ENTRY in workspace.files(published)),
                                       saved_actions=workspace.recent_saved_actions())
-        next_scope={}
         focus=[]
         tab=request["tab"]
         shared_scratch = None
@@ -437,18 +353,6 @@ class Harness:
         def rollback():
             version=workspace.rollback(workspace.info()["active"])["active"]
             return {"version":version,"url":f"/#{workspace.root.name}"}
-
-        def leave():
-            session.record("workspace_exited",identifier,workspace="")
-            next_scope.update(workspace="")
-            return {"exited":True}
-
-        def delete():
-            shown=display(workspace,title="Delete workspace",markdown=f"Delete **{workspace.metadata()['title']}** from the workspace list?",
-                          actions=[{"id":"delete","label":"Delete workspace","prompt":"Delete this workspace."},
-                                   {"id":"cancel","label":"Cancel","prompt":"Keep this workspace."}],wait=True)
-            shown["presentation"]["confirmation"]="delete_workspace"
-            return shown
 
         def screenshot(surface="live"):
             if surface not in {"live","preview"}:
@@ -715,9 +619,6 @@ class Harness:
                 "workspace_rollback":Tool("Restore the previous published version, preserving current data.",rollback,{}),
                 "workspace_versions":Tool("Read published versions and their source requests.",workspace.versions,
                                            {"offset":"integer","limit":"integer"},("offset","limit")),
-                "workspace_rename":Tool("Rename the current workspace.",lambda name:self.store.rename(workspace,name),{"name":"string"}),
-                "workspace_exit":Tool("Return to the workspace list.",leave,{}),
-                "workspace_delete":Tool("Ask me to confirm removing this workspace.",delete,{}),
                 "agent":Tool("Ask for independent analysis or a workflow review in a separate draft preview. "
                              "Give one consequential question and the ordinary entry point if known. "
                              "Pass your preview_id to give the reviewer a separate copy of that exact draft and its prepared records. "
@@ -843,7 +744,7 @@ class Harness:
 
         with ExitStack() as stack:
             return run(session,identifier,environment,provider=self.provider,recover=recover,
-                       handoff=lambda:next_scope,before_request=before,runtime=self.runtime)
+                       before_request=before,runtime=self.runtime)
 
     def observe(self,tab,workspace,query,offset,limit,surface):
         result=self.browser.observe(tab,workspace.root.name,query,offset,limit,surface)

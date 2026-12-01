@@ -24,7 +24,7 @@ async function api(path,payload){
   const r=await fetch("/api/"+path,payload===undefined?{headers}:{method:"POST",headers:{...headers,"Content-Type":"application/json"},body:JSON.stringify(payload)});
   const value=await r.json();if(!r.ok)throw Error(value.error);return value;
 }
-const route=(id,path="")=>"workspaces/"+(id||"home")+(path?"/"+path:"");
+const route=(id,path="")=>"workspaces/"+id+(path?"/"+path:"");
 function dialog(title){
   const body=by("body");body.replaceChildren(node("h2",title));
   if(!by("dialog").open)by("dialog").showModal();
@@ -56,14 +56,7 @@ async function choose(id){
     history.replaceState(null,"",address);
   }
   switchComposerContext(id);
-  if(!id){
-    await api("home/reset",{});
-    assistantCards.delete("");
-    assistantReplies.delete("");
-    chosenFiles.delete("");
-    composerDrafts.delete("");
-    by("assistant-prompt").value="";
-  }
+  if(!id)setComposer(false);
   active = id; model = null;
   location.hash = id;
   notice("");
@@ -75,12 +68,15 @@ async function refresh(){
   let current = list.find(item=>item.id===active);
   if(active && !list.some(item => item.id === active)) {
     unmountProject();
+    setComposer(false);
     active = ""; model = null; location.hash = "";
   }
   by("picker").textContent=current?.title||"Workspaces";
   by("picker").hidden=!active;
   renderWorkspaceList(list);
   by("home").hidden = Boolean(active);
+  by("assistant").hidden = !active;
+  by("import").hidden = !active;
   by("workspace").hidden = !active;
   by("export").hidden = !active;
   by("versions").hidden = !active;
@@ -117,7 +113,6 @@ function workspaceDate(value){
 function renderWorkspaceList(list){
   const pane=by("workspace-list");
   pane.hidden=!list.length;
-  by("start-guide").hidden=Boolean(list.length);
   pane.replaceChildren(...list.map(item=>{
     const row=node("article","","workspace-row");
     const open=button(item.title,()=>choose(item.id));
@@ -128,14 +123,27 @@ function renderWorkspaceList(list){
     const toggle=node("summary","⋯");
     toggle.setAttribute("aria-label","Manage "+item.title);
     menu.append(toggle,button("Rename",()=>manageWorkspace(item,"rename")),
-                button("Export",async()=>{await choose(item.id);by("export").click();}),
                 button("Delete",()=>manageWorkspace(item,"delete")));
     row.append(open,time,menu);
     return row;
   }));
 }
+by("new-workspace").onclick=()=>{
+  const pane=dialog("New workspace");
+  const form=node("form");
+  const name=field(form,"Name","text","name");
+  name.required=true;
+  name.maxLength=160;
+  submit(form,"Create",async()=>{
+    const workspace=await api("workspaces",{name:name.value});
+    by("dialog").close();
+    await choose(workspace.id);
+    setComposer(true);
+  });
+  pane.append(form);
+  name.focus();
+};
 async function manageWorkspace(item,operation){
-  await choose(item.id);
   const rename=operation==="rename";
   const pane=dialog(rename?"Rename workspace":"Delete workspace");
   const form=node("form");
@@ -145,7 +153,7 @@ async function manageWorkspace(item,operation){
   submit(form,rename?"Save name":"Delete workspace",async()=>{
     await api(route(item.id,operation),rename?{name:name.value}:{confirmed_name:item.title});
     by("dialog").close();
-    if(rename)await refresh();else await choose("");
+    await refresh();
   });
   pane.append(form);
 }
@@ -230,7 +238,7 @@ function recordInteraction(event,target,point){
 }
 function noteList(){
   const list=by("assistant-annotations"),notes=workspaceNotes.get(active)||[];
-  sessionStorage.setItem("ergon.notes."+(active||"home"),JSON.stringify(notes));
+  sessionStorage.setItem("ergon.notes."+active,JSON.stringify(notes));
   list.hidden=!notes.length;
   list.replaceChildren(...notes.map(item=>{
     const chip=node("span",item.label,"annotation-chip");
@@ -573,11 +581,7 @@ function presentationCard(card,job){
       await sendPrompt(prompt);
       return;
     }
-    const response=await api(route(job.scope,"answer"),{run:job.run,card:card.id,...payload});
-    if(response.deleted){
-      await choose("");
-      return;
-    }
+    await api(route(job.scope,"answer"),{run:job.run,card:card.id,...payload});
     job.pending=null;job.status="running";
     assistantCards.set(job.scope,job);
     hiddenRuns.delete(job.scope);
@@ -626,7 +630,7 @@ function setAssistantReply(id,text){
 }
 function loadNotes(id){
   if(!workspaceNotes.has(id)) {
-    const saved=sessionStorage.getItem("ergon.notes."+(id||"home"));
+    const saved=sessionStorage.getItem("ergon.notes."+id);
     if(saved)workspaceNotes.set(id,JSON.parse(saved));
   }
 }
@@ -642,6 +646,7 @@ function switchComposerContext(next){
   loadNotes(next);
 }
 function setComposer(open){
+  if(open&&!active)return;
   composer.hidden=!open;
   assistant.setAttribute("aria-expanded",String(open));
   document.body.classList.toggle("assistant-open",open);
@@ -738,6 +743,7 @@ function encodeFile(file){
 const watching=new Map(),hiddenRuns=new Map();
 async function restoreRecentWork(){
   const id=active;
+  if(!id)return;
   loadNotes(id);
   const current=await api(route(id,"current"));
   if(active!==id)return;
@@ -775,23 +781,10 @@ async function watchRun(id,run){
       const submitted=sentNotes.get(run);
       const remaining=(workspaceNotes.get(id)||[]).filter(item=>!submitted.includes(item));
       workspaceNotes.set(id,remaining);sentNotes.delete(run);
-      sessionStorage.setItem("ergon.notes."+(id||"home"),JSON.stringify(remaining));
+      sessionStorage.setItem("ergon.notes."+id,JSON.stringify(remaining));
       if(active===id)noteList();
     }
     if(sentNotes.has(run)&&job.status==="error")sentNotes.delete(run);
-    if(id==="" && active===id && job.workspace && job.status==="complete"){
-      const open=!composer.hidden;
-      await choose(job.workspace);
-      if(job.workspace_round)ensureWatch(job.workspace,job.workspace_round);
-      if(open){
-        setComposer(true);
-      }
-      return;
-    }
-    if(id && active===id && job.workspace==="" && job.status==="complete"){
-      await choose("");
-      return;
-    }
     if(active===id){
       if(job.status==="complete")await refresh();
       if(by("assistant-recent").open)await renderHistory();
@@ -800,6 +793,7 @@ async function watchRun(id,run){
   }
 }
 async function sendPrompt(prompt,reference,fromComposer=false){
+  if(!active)return;
   const id=active, notes=fromComposer?workspaceNotes.get(id)||[]:[], job=assistantCards.get(id);
   if(fromComposer&&reference===undefined)reference=assistantReferences.get(id);
   const files=fromComposer?await Promise.all((chosenFiles.get(id)||[]).map(encodeFile)):[];
@@ -812,7 +806,7 @@ async function sendPrompt(prompt,reference,fromComposer=false){
   }else{
     const annotations=notes.map(({element,label,comment,point,reference})=>({element,label,comment,point,reference}));
     if(reference!==undefined)annotations.push({element:"action",label:"Workspace action",comment:prompt,reference});
-    const run=await api("messages",{workspace:id||null,prompt,files,annotations,tab:uiTab});
+    const run=await api("messages",{workspace:id,prompt,files,annotations,tab:uiTab});
     if(notes.length)sentNotes.set(run.id,[...notes]);
     if(!watching.has(id)){
       if(!job?.pending)assistantCards.set(id,{scope:id,run:run.id,status:"start",request:prompt,turns:[],cards:[]});

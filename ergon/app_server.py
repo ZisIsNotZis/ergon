@@ -56,10 +56,7 @@ class Queue:
                     return
             identifier = rows[0]["round"]
             try:
-                outcome = self.harness.execute(workspace, identifier)
-                handoff = outcome.get("handoff", {}) if outcome else {}
-                if handoff.get("run") and (target := handoff.get("workspace")):
-                    self.wake(self.harness.store.get(target))
+                self.harness.execute(workspace, identifier)
             except Exception as exc:
                 if workspace.session.round(identifier)[-1]["event"] not in TERMINAL:
                     workspace.session.record("error", identifier, message=str(exc))
@@ -114,7 +111,6 @@ def answer(workspace, identifier, card_id, choice=None, text=None, values=None, 
                        attachments=attachment_references(workspace.inventory(), input_ids) if input_ids else [],
                        question="\n\n".join(part for part in question if part),
                        **({"selections": selections} if selections else {}))
-        return card.get("confirmation")=="delete_workspace" and choice==0
 
 
 def serve_apps(root, port, provider=None):
@@ -187,9 +183,14 @@ def serve_apps(root, port, provider=None):
                     return self.send(200, (WEB / name).read_bytes(), mimetypes.guess_type(name)[0])
                 if not post and path == "api/workspaces":
                     return self.send(200, store.list())
-                if post and path == "api/home/reset":
-                    store.home(tab_header or "default",reset=True)
-                    return self.send(200,{})
+                if post and path == "api/workspaces":
+                    name = body.get("name")
+                    if not isinstance(name, str) or not name.strip():
+                        raise ValueError("Enter a workspace name.")
+                    with store.lock:
+                        if store.match(name):
+                            return self.send(409, {"error": "A workspace with that name already exists."})
+                        return self.send(201, store.create(name).metadata())
                 if len(route) == 4 and route[:2] == ["api", "ui"] and ID.fullmatch(route[2]):
                     tab, verb = route[2:]
                     if post and verb == "snapshot":
@@ -201,8 +202,7 @@ def serve_apps(root, port, provider=None):
                     if not post and verb == "commands":
                         return self.send(200, browser.poll(tab))
                 if post and path == "api/messages":
-                    ws = store.get(body["workspace"]) if body.get("workspace") else store.home(
-                        tab_header or body.get("tab") or "default")
+                    ws = store.get(body.get("workspace"))
                     prompt = body.get("prompt")
                     tab = body.get("tab", "")
                     if not isinstance(prompt, str) or not prompt.strip():
@@ -218,7 +218,7 @@ def serve_apps(root, port, provider=None):
                     return self.send(200, bundles.install(store, payload, **body))
                 if len(route) < 3 or route[:2] != ["api", "workspaces"]:
                     return self.send(404, {"error": "Endpoint not found."})
-                ws = store.home(tab_header or "default") if route[2]=="home" else store.get(route[2])
+                ws = store.get(route[2])
                 action = route[3] if len(route) > 3 else "view"
                 if not post and action == "history":
                     return self.send(200, ws.session.history())
@@ -235,12 +235,7 @@ def serve_apps(root, port, provider=None):
                     return self.send(200 if result else 404, result or {"error": "Tool exchange not found."})
                 if post and action == "answer":
                     identifier = body.pop("run")
-                    delete=answer(ws, identifier, body.pop("card"), **body)
-                    if delete:
-                        ws.session.record("workspace_exited",identifier,workspace="")
-                        ws.session.record("complete",identifier)
-                        store.remove(ws)
-                        return self.send(200,{"deleted":True})
+                    answer(ws, identifier, body.pop("card"), **body)
                     queue.wake(ws)
                     return self.send(202, {"id": identifier})
                 if post and action == "compact":
@@ -252,81 +247,80 @@ def serve_apps(root, port, provider=None):
                         raise ValueError("Invalid activity target.")
                     ws.log(body.pop("event"), **body)
                     return self.send(200, {})
-                if ws.root.name != "home":
-                    if not post and action == "site" and len(route) >= 6:
-                        name = "/".join(map(unquote, route[5:]))
-                        contents = ws.site_file(route[4], name)
-                        mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
-                        if mime == "text/html":
-                            bridge = b'<script src="/project-bridge.js"></script>'
-                            position = contents.lower().find(b">") + 1 if contents.lower().startswith(b"<!doctype") else 0
-                            contents = contents[:position] + bridge + contents[position:]
-                        return self.send(200, contents, mime, sandbox=APPLICATION_SANDBOX)
-                    if post and action == "call":
-                        return self.send(200, ws.call(body["name"], body["args"], version=body.get("version"),
-                                                     revision=body.get("revision"), preview=body.get("preview"),
-                                                     teaching=body.get("teaching", False), source="workbench"))
-                    if post and action == "preview":
-                        return self.send(200, ws.preview())
-                    if not post and action == "versions":
-                        return self.send(200,ws.versions())
-                    if post and action == "rename":
-                        return self.send(200,store.rename(ws,body["name"]))
-                    if post and action == "delete":
-                        if body.get("confirmed_name") != ws.metadata()["title"]:
-                            return self.send(409,{"error":"Confirm the current workspace name before deleting it."})
-                        if ws.session.next_work():
-                            return self.send(409,{"error":"There is still work running in this workspace."})
-                        store.remove(ws)
-                        return self.send(200,{"deleted":True})
-                    if not post and action == "view":
-                        params = parse_qs(urlsplit(self.path).query)
-                        return self.send(200, ws.view(params.get("preview", [None])[0]))
-                    if not post and action == "inputs" and len(route) == 4:
-                        params = parse_qs(urlsplit(self.path).query)
-                        return self.send(200, attachment_list(ws, offset=int(params.get("offset", ["0"])[0]),
-                            limit=int(params.get("limit", ["20"])[0]), query=params.get("query", [""])[0],
-                            preview=params.get("preview", [None])[0]))
-                    if not post and action == "inputs" and len(route) == 5:
-                        input_id = route[4]
-                        params = parse_qs(urlsplit(self.path).query)
-                        inventory, directory = ws.input_storage(params.get("preview", [None])[0])
-                        name = inventory.get(input_id) if input_id.isascii() and input_id.isdecimal() else None
-                        mime = mimetypes.guess_type(name)[0] if name else None
-                        if name and params.get("download") == ["1"]:
-                            return self.send(200, (directory / input_id).read_bytes(),
-                                             "application/octet-stream", attachment=name)
-                        if name and params.get("view") == ["rows"]:
-                            content = (directory / input_id).read_bytes()
-                            return self.send(200, attachment_rows(name, content,
-                                start_line=int(params.get("start_line", ["1"])[0]),
-                                line_count=int(params.get("line_count", ["1"])[0]),
-                                sheet=params.get("sheet", [None])[0]))
-                        if mime not in {"image/png", "image/jpeg", "image/webp", "image/gif"}:
-                            return self.send(404, {"error": "Image not found."})
-                        return self.send(200, (directory / input_id).read_bytes(), mime)
-                    if not post and action == "exports":
-                        return self.send(200, bundles.catalog(ws)[2])
-                    if not post and action == "artifacts" and len(route) == 5:
-                        identifier = unquote(route[4])
-                        params = parse_qs(urlsplit(self.path).query)
-                        content = ws.artifact(identifier, params.get("preview", [None])[0])
-                        if content is None:
-                            return self.send(404, {"error": "Artifact not found."})
-                        mime=mimetypes.guess_type(identifier)[0]
-                        if mime not in {"image/png","image/jpeg","image/webp","image/gif","image/svg+xml",
-                                        "text/html","text/plain","text/csv","text/markdown","application/pdf",
-                                        "application/json"}:
-                            mime="application/octet-stream"
-                        sandbox = ARTIFACT_SANDBOX if mime in {"text/html", "image/svg+xml"} else None
-                        return self.send(200, content, mime, sandbox=sandbox)
-                    if post and action == "export":
-                        manifest, package = bundles.export(ws, **body)
-                        return self.send(200, {"manifest": manifest, "package": base64.b64encode(package).decode()})
-                    if post and action == "publish":
-                        return self.send(200, ws.release(body["draft"]))
-                    if post and action == "rollback":
-                        return self.send(200, ws.rollback(body["active"]))
+                if not post and action == "site" and len(route) >= 6:
+                    name = "/".join(map(unquote, route[5:]))
+                    contents = ws.site_file(route[4], name)
+                    mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
+                    if mime == "text/html":
+                        bridge = b'<script src="/project-bridge.js"></script>'
+                        position = contents.lower().find(b">") + 1 if contents.lower().startswith(b"<!doctype") else 0
+                        contents = contents[:position] + bridge + contents[position:]
+                    return self.send(200, contents, mime, sandbox=APPLICATION_SANDBOX)
+                if post and action == "call":
+                    return self.send(200, ws.call(body["name"], body["args"], version=body.get("version"),
+                                                 revision=body.get("revision"), preview=body.get("preview"),
+                                                 teaching=body.get("teaching", False), source="workbench"))
+                if post and action == "preview":
+                    return self.send(200, ws.preview())
+                if not post and action == "versions":
+                    return self.send(200,ws.versions())
+                if post and action == "rename":
+                    return self.send(200,store.rename(ws,body["name"]))
+                if post and action == "delete":
+                    if body.get("confirmed_name") != ws.metadata()["title"]:
+                        return self.send(409,{"error":"Confirm the current workspace name before deleting it."})
+                    if ws.session.next_work():
+                        return self.send(409,{"error":"There is still work running in this workspace."})
+                    store.remove(ws)
+                    return self.send(200,{"deleted":True})
+                if not post and action == "view":
+                    params = parse_qs(urlsplit(self.path).query)
+                    return self.send(200, ws.view(params.get("preview", [None])[0]))
+                if not post and action == "inputs" and len(route) == 4:
+                    params = parse_qs(urlsplit(self.path).query)
+                    return self.send(200, attachment_list(ws, offset=int(params.get("offset", ["0"])[0]),
+                        limit=int(params.get("limit", ["20"])[0]), query=params.get("query", [""])[0],
+                        preview=params.get("preview", [None])[0]))
+                if not post and action == "inputs" and len(route) == 5:
+                    input_id = route[4]
+                    params = parse_qs(urlsplit(self.path).query)
+                    inventory, directory = ws.input_storage(params.get("preview", [None])[0])
+                    name = inventory.get(input_id) if input_id.isascii() and input_id.isdecimal() else None
+                    mime = mimetypes.guess_type(name)[0] if name else None
+                    if name and params.get("download") == ["1"]:
+                        return self.send(200, (directory / input_id).read_bytes(),
+                                         "application/octet-stream", attachment=name)
+                    if name and params.get("view") == ["rows"]:
+                        content = (directory / input_id).read_bytes()
+                        return self.send(200, attachment_rows(name, content,
+                            start_line=int(params.get("start_line", ["1"])[0]),
+                            line_count=int(params.get("line_count", ["1"])[0]),
+                            sheet=params.get("sheet", [None])[0]))
+                    if mime not in {"image/png", "image/jpeg", "image/webp", "image/gif"}:
+                        return self.send(404, {"error": "Image not found."})
+                    return self.send(200, (directory / input_id).read_bytes(), mime)
+                if not post and action == "exports":
+                    return self.send(200, bundles.catalog(ws)[2])
+                if not post and action == "artifacts" and len(route) == 5:
+                    identifier = unquote(route[4])
+                    params = parse_qs(urlsplit(self.path).query)
+                    content = ws.artifact(identifier, params.get("preview", [None])[0])
+                    if content is None:
+                        return self.send(404, {"error": "Artifact not found."})
+                    mime=mimetypes.guess_type(identifier)[0]
+                    if mime not in {"image/png","image/jpeg","image/webp","image/gif","image/svg+xml",
+                                    "text/html","text/plain","text/csv","text/markdown","application/pdf",
+                                    "application/json"}:
+                        mime="application/octet-stream"
+                    sandbox = ARTIFACT_SANDBOX if mime in {"text/html", "image/svg+xml"} else None
+                    return self.send(200, content, mime, sandbox=sandbox)
+                if post and action == "export":
+                    manifest, package = bundles.export(ws, **body)
+                    return self.send(200, {"manifest": manifest, "package": base64.b64encode(package).decode()})
+                if post and action == "publish":
+                    return self.send(200, ws.release(body["draft"]))
+                if post and action == "rollback":
+                    return self.send(200, ws.rollback(body["active"]))
                 return self.send(404, {"error": "Endpoint not found."})
             except (ValueError, KeyError, TypeError, OSError, RuntimeError, SyntaxError) as exc:
                 return self.send(400, {"error": str(exc)})

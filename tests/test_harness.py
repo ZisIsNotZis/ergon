@@ -265,10 +265,10 @@ TOOLS = {"record_item": {"description": "Save an incoming item", "effect": "writ
         book.save(data)
         with tempfile.TemporaryDirectory() as folder:
             store = Workspaces(Path(folder) / "workspaces")
-            home = store.home("browser")
+            workspace = store.create("Workbook")
             harness = Harness(store)
-            home.add_inputs([{"name": "shift.xlsx", "base64": base64.b64encode(data.getvalue()).decode()}])
-            read = harness.shared_tools(home)["read"]
+            workspace.add_inputs([{"name": "shift.xlsx", "base64": base64.b64encode(data.getvalue()).decode()}])
+            read = harness.shared_tools(workspace)["read"]
             self.assertEqual(read.invoke({"path": "/input-manifest.json"})["content"],
                              '{"1":"shift.xlsx"}\n')
             overview = read.invoke({"path": "inputs/1", "line_count": 1})
@@ -286,78 +286,6 @@ TOOLS = {"record_item": {"description": "Save an incoming item", "effect": "writ
             self.assertIsNone(final["next_line"])
             self.assertEqual(attachment_rows("shift.xlsx", data.getvalue(), 2, sheet="Orders")["rows"],
                              [["J-01", "Inspect, then pack\nTell next shift"]])
-
-    @unittest.skipUnless(which("git"), "Git is required")
-    def test_opening_workspace_carries_only_current_intake_replies_and_files(self):
-        with tempfile.TemporaryDirectory() as folder:
-            store = Workspaces(Path(folder) / "workspaces")
-            target = store.create("Purchasing")
-            home = store.home("browser")
-            calls = iter(("question", "read", "open", "work", "project_guide", "workflow", "handoff", "navigate"))
-
-            def model(messages, definitions):
-                step = next(calls)
-                names = {tool["function"]["name"] for tool in definitions}
-                if step == "question":
-                    self.assertIn("read", names)
-                    self.assertIn('"path":"inputs/2"', messages[0]["content"])
-                    return response("present", {"markdown": "What quantity should I use?",
-                                               "allow_text": True, "wait": True})
-                if step == "read":
-                    self.assertIn('"path":"inputs/3"', messages[0]["content"])
-                    self.assertEqual(messages[-2]["content"], "What quantity should I use?")
-                    self.assertEqual(messages[-1], {"role": "user", "content": "The final quantity is attached."
-                                     '\n\nAttached materials for this message:\n[{"path":"inputs/3","name":"confirmed.csv"}]'})
-                    return response("read", {"path": "inputs/3"})
-                if step == "open":
-                    self.assertIn("Final quantity,120", messages[-1]["content"])
-                    return response("workspace_open", {"id": target.root.name, "carry_request": True})
-                if step == "navigate":
-                    return response("workspace_open", {"id": target.root.name})
-                if step == "project_guide":
-                    self.assertIn("Define business operations", messages[-1]["content"])
-                    self.assertIn("/ergon/workflow.md", messages[-1]["content"])
-                    self.assertIn("/ergon/handoff.md", messages[-1]["content"])
-                    return response("read", {"path": "/ergon/workflow.md"}, call_id="read-workflow")
-                if step == "workflow":
-                    self.assertIn("# Workflow verification", messages[-1]["content"])
-                    return response("read", {"path": "/ergon/handoff.md"}, call_id="read-handoff")
-                if step == "handoff":
-                    self.assertIn("# Handoff verification", messages[-1]["content"])
-                    return response()
-                self.assertIn((PROMPTS / "creation.md").read_text(), messages[0]["content"])
-                self.assertIn('/ergon/project.md', messages[0]["content"])
-                self.assertNotIn("Define business operations", messages[0]["content"])
-                self.assertNotIn("/ergon/workflow.md", messages[0]["content"])
-                self.assertNotIn("/ergon/handoff.md", messages[0]["content"])
-                self.assertEqual([m["content"] for m in messages if m["role"] == "user"],
-                                 ["Open Purchasing and update this order."
-                                  '\n\nAttached materials for this message:\n[{"path":"inputs/1","name":"request.csv"}]',
-                                  "The final quantity is attached."
-                                  '\n\nAttached materials for this message:\n[{"path":"inputs/2","name":"confirmed.csv"}]'])
-                self.assertEqual(messages[-2]["content"], "What quantity should I use?")
-                self.assertEqual(target.inventory(), {"1": "request.csv", "2": "confirmed.csv"})
-                return response("read", {"path": "/ergon/project.md"})
-
-            harness = Harness(store, provider=model)
-            with self.assertRaisesRegex(ValueError, "Read a file shared in this conversation"):
-                harness.read(home, "AGENTS.md")
-            unrelated = harness.submit(home, "An earlier task.", [upload("private.csv", "Earlier task")])
-            home.session.record("complete", unrelated)
-            identifier = harness.submit(home, "Open Purchasing and update this order.",
-                                        [upload("request.csv", "Draft quantity,100")])
-            harness.execute(home, identifier)
-            pending = home.session.round(identifier)[-1]["card"]
-            answer(home, identifier, pending, text="The final quantity is attached.",
-                   files=[upload("confirmed.csv", "Final quantity,120")])
-            outcome = harness.execute(home, identifier)
-            self.assertEqual(outcome["handoff"]["workspace"], target.root.name)
-            self.assertEqual(harness.execute(target, identifier)["status"], "complete")
-            navigation = harness.submit(home, "Open Purchasing.")
-            opened = harness.execute(home, navigation)
-            self.assertIsNone(opened["handoff"]["run"])
-            self.assertIsNone(round_view(home.session.round(navigation))["workspace_round"])
-            self.assertEqual([row["id"] for row in target.session.history()], [identifier])
 
     @unittest.skipUnless(which("git"), "Git is required")
     def test_answer_with_files_acquires_workspace_before_session(self):
@@ -426,96 +354,6 @@ TOOLS = {"record_item": {"description": "Save an incoming item", "effect": "writ
             self.assertIn("observe_ui", tools)
             self.assertIn("move_pointer", tools)
 
-    @unittest.skipUnless(which("git"), "Git is required")
-    def test_scope_handoff(self):
-        contexts = []
-        question = "Should this include items waiting to be received?"
-
-        def model(messages, definitions):
-            tools = {item["function"]["name"] for item in definitions}
-            contexts.append((messages, tools))
-            if "workspace_create" in tools:
-                if messages[-1]["content"] != "Yes.":
-                    return response("present", {"title": "What goes in the list", "markdown": question,
-                                                "allow_text": True, "wait": True, "actions": [
-                                                    {"id": "include", "label": "Include pending",
-                                                     "prompt": "Include items waiting to be received."}
-                                                ]})
-                return response("workspace_create", {"name": "Items", "purpose": "Manage my items."})
-            return response()
-
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            store = Workspaces(root/"workspaces")
-            harness = Harness(store,provider=model)
-            home = store.home("browser")
-            unrelated = harness.submit(home, "An earlier topic.", [upload("earlier.txt", "Unrelated")])
-            home.session.record("complete", unrelated)
-            request = "Please make a place to manage these items."
-            identifier = harness.submit(home,request)
-            harness.execute(home,identifier)
-            pending = home.session.round(identifier)[-1]["card"]
-            answer(home,identifier,pending,text="Yes.")
-            result = harness.execute(home,identifier)
-            workspace = store.get(result["handoff"]["workspace"])
-            self.assertEqual(workspace.inventory(), {})
-            self.assertEqual(harness.execute(workspace,identifier)["status"], "complete")
-            self.assertEqual(workspace.session.round(identifier)[0]["prompt"], request)
-            self.assertFalse((root/"home").exists())
-            self.assertNotIn("write",contexts[0][1])
-            workspace_messages, workspace_tools = contexts[-1]
-            self.assertNotIn("workspace_create",workspace_tools)
-            self.assertIn("Available workspaces:",contexts[0][0][0]["content"])
-            self.assertNotIn("Available workspaces:",workspace_messages[0]["content"])
-            self.assertIn("Manage my items.",workspace_messages[0]["content"])
-            self.assertEqual(workspace_messages[1:], [
-                {"role": "user", "content": request},
-                {"role": "assistant", "content": "What goes in the list\n\n" + question + "\n\n1. Include pending"},
-                {"role": "user", "content": "Yes."},
-            ])
-
-    @unittest.skipUnless(which("git"), "Git is required")
-    def test_new_workspace_carries_only_the_current_and_selected_earlier_requests(self):
-        with tempfile.TemporaryDirectory() as folder:
-            store = Workspaces(Path(folder) / "workspaces")
-            home = store.home("browser")
-
-            def record_finished(prompt, filename):
-                round_id = harness.submit(home, prompt, [upload(filename, prompt)])
-                home.session.record("complete", round_id)
-                return round_id
-
-            calls = iter(("unknown", "create", "work"))
-
-            def model(messages, tools):
-                step = next(calls)
-                if step == "unknown":
-                    self.assertIn(related, messages[0]["content"])
-                    invalid = response("workspace_create", {"name": "Orders", "purpose": "Review orders.",
-                                                             "carry_rounds": ["elsewhere"]})
-                    invalid["choices"][0]["message"]["tool_calls"][0]["id"] = "invalid-create"
-                    return invalid
-                if step == "create":
-                    self.assertIn("earlier requests", messages[-1]["content"])
-                    self.assertEqual(store.list(), [])
-                    return response("workspace_create", {"name": "Orders", "purpose": "Review orders.",
-                                                         "carry_rounds": [related]})
-                self.assertEqual([m["content"] for m in messages if m["role"] == "user"],
-                                 ["This is the order batch."
-                                  '\n\nAttached materials for this message:\n[{"path":"inputs/1","name":"orders.csv"}]',
-                                  "Build the order workbench now."
-                                  '\n\nAttached materials for this message:\n[{"path":"inputs/2","name":"rules.txt"}]'])
-                return response()
-
-            harness = Harness(store, provider=model)
-            record_finished("Summarize my reading list.", "reading.txt")
-            related = record_finished("This is the order batch.", "orders.csv")
-            identifier = harness.submit(home, "Build the order workbench now.", [upload("rules.txt", "Rules")])
-            outcome = harness.execute(home, identifier)
-            workspace = store.get(outcome["handoff"]["workspace"])
-            self.assertEqual(workspace.inventory(), {"1": "orders.csv", "2": "rules.txt"})
-            self.assertEqual(harness.execute(workspace, identifier)["status"], "complete")
-
     def test_display_body_is_archived_and_absent_from_model_replay(self):
         session = Session()
         session.record("start","round",prompt="Show a chart.")
@@ -558,20 +396,20 @@ TOOLS = {"record_item": {"description": "Save an incoming item", "effect": "writ
 
     def test_open_conversation_accepts_an_answer_outside_the_choices(self):
         with tempfile.TemporaryDirectory() as folder:
-            home = Workspaces(Path(folder)/"workspaces").home("browser")
-            session = home.session
+            workspace = Workspaces(Path(folder)/"workspaces").create("Conversation")
+            session = workspace.session
             session.record("start","round",prompt="Please plan the next step.")
             session.record("model_response","round",**response("present",{"wait":True})["choices"][0])
             session.record("tool_result","round",call_id="present",output={"presentation":{
                 "id":"card","allow_text":False,"wait":True,"actions":[{"id":"a","prompt":"Use choice A."}]}})
             session.record("waiting_input","round",card="card")
-            self.assertFalse(answer(home,"round","card",text="Neither choice reflects my situation."))
+            self.assertFalse(answer(workspace,"round","card",text="Neither choice reflects my situation."))
             self.assertEqual(session.round("round")[-1]["answer"],"Neither choice reflects my situation.")
 
     def test_waiting_form_replays_the_labels_the_user_selected(self):
         with tempfile.TemporaryDirectory() as folder:
-            home = Workspaces(Path(folder) / "workspaces").home("browser")
-            session = home.session
+            workspace = Workspaces(Path(folder) / "workspaces").create("Conversation")
+            session = workspace.session
             session.record("start", "round", prompt="Set matching rules.")
             session.record("model_response", "round", **response("present", {"wait": True})["choices"][0])
             session.record("tool_result", "round", call_id="present", output={"presentation": {
@@ -586,10 +424,10 @@ TOOLS = {"record_item": {"description": "Save an incoming item", "effect": "writ
             session.record("waiting_input", "round", card="card")
             values = {"short_receipt": "hold_line"}
             with self.assertRaisesRegex(ValueError, "Complete the required fields"):
-                answer(home, "round", "card", action_id="apply")
+                answer(workspace, "round", "card", action_id="apply")
             with self.assertRaisesRegex(ValueError, "Invalid field: Limit"):
-                answer(home, "round", "card", action_id="apply", values={**values, "quantity": float("nan")})
-            self.assertFalse(answer(home, "round", "card", action_id="apply", values=values))
+                answer(workspace, "round", "card", action_id="apply", values={**values, "quantity": float("nan")})
+            self.assertFalse(answer(workspace, "round", "card", action_id="apply", values=values))
             rows = session.round("round")
             self.assertEqual(rows[-1]["values"], values)
             self.assertEqual(rows[-1]["selections"], [{"field": "Missing items", "label": "Hold the whole invoice"}])
@@ -597,8 +435,8 @@ TOOLS = {"record_item": {"description": "Save an incoming item", "effect": "writ
 
     def test_action_with_only_optional_fields_accepts_no_values(self):
         with tempfile.TemporaryDirectory() as folder:
-            home = Workspaces(Path(folder) / "workspaces").home("browser")
-            session = home.session
+            workspace = Workspaces(Path(folder) / "workspaces").create("Conversation")
+            session = workspace.session
             session.record("start", "round", prompt="Choose the quote.")
             session.record("model_response", "round", **response("present", {"wait": True})["choices"][0])
             session.record("tool_result", "round", call_id="present", output={"presentation": {
@@ -607,7 +445,7 @@ TOOLS = {"record_item": {"description": "Save an incoming item", "effect": "writ
                              "fields": [{"key": "actor", "label": "Recorded by", "type": "text"}]}],
             }})
             session.record("waiting_input", "round", card="card")
-            self.assertFalse(answer(home, "round", "card", action_id="confirm"))
+            self.assertFalse(answer(workspace, "round", "card", action_id="confirm"))
             saved = session.round("round")[-1]
             self.assertEqual(saved["values"], {})
             self.assertEqual(saved["answer"], "Use this quote.")

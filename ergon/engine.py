@@ -75,11 +75,16 @@ def compact_json(value):
 def deepseek_key():
     key = os.environ.get("DEEPSEEK_API_KEY")
     if not key:
+        try:
+            key = (Path.home() / ".ergon/deepseek.key").read_text().strip()
+        except FileNotFoundError:
+            pass
+    if not key:
         auth = Path.home() / ".pi/agent/auth.json"
         try:
             key = json.loads(auth.read_text())["deepseek"]["key"]
         except (OSError, ValueError, KeyError) as exc:
-            raise RuntimeError("No DeepSeek API key was found.") from exc
+            raise RuntimeError("No DeepSeek API key was found. Run ./start --configure or set DEEPSEEK_API_KEY.") from exc
     return key
 
 

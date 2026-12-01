@@ -53,8 +53,9 @@ def reopen(directory, data_root, source_data=None, *, preserve_session=False):
     if preserve_session and (workspaces / workspace_id).exists():
         raise ValueError("The destination already has this workspace ID.")
     with tempfile.TemporaryDirectory(prefix=".review-", dir=workspaces) as folder:
-        title = metadata["title"] if preserve_session else f"{metadata['title'][:130]} — {delivery['stage']} review"
-        workspace = Workspaces(Path(folder)).create(title, identifier=workspace_id if preserve_session else None)
+        workspace = Workspaces(Path(folder)).create(
+            metadata["title"], identifier=workspace_id if preserve_session else None
+        )
         workspace.git("fetch", "--no-tags", str(source.resolve()), ref)
         workspace.git("reset", "--hard", "FETCH_HEAD")
         if workspace.info()["draft"] != version:

@@ -100,17 +100,6 @@ def answer_messages(row):
     yield {"role": "user", "content": answer}
 
 
-def intake_messages(rows):
-    for row in rows:
-        if row["event"] == "start":
-            yield {"role": "user", "content": row["prompt"], "input_ids": row.get("input_ids", [])}
-        elif row["event"] == "user_answer":
-            for message in answer_messages(row):
-                if message["role"] == "user":
-                    message["input_ids"] = row.get("input_ids", [])
-                yield message
-
-
 def with_attachments(message, attachments):
     if not attachments:
         return message
