@@ -37,7 +37,11 @@ if [[ ! -x .venv/bin/python ]]; then
     "$python" -m venv .venv
 fi
 if [[ ! -f .venv/ergon-requirements ]] || ! cmp -s requirements.txt .venv/ergon-requirements; then
-    .venv/bin/python -m pip install -r requirements.txt
+    if command -v uv >/dev/null; then
+        uv pip install --python .venv/bin/python -r requirements.txt
+    else
+        .venv/bin/python -m pip install -r requirements.txt
+    fi
     cp requirements.txt .venv/ergon-requirements
 fi
 exec .venv/bin/python -m ergon serve "$@"
